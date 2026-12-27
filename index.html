@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>手搓訓練台</title>
+<style>
+:root{--bg:#10201f;--panel:#182d2b;--line:#2c4744;--ink:#eef5ee;--dim:#9db5ae;--acc:#ffc53d;--ok:#6fd6a4;--bad:#ff8f7a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;min-height:100vh;
+ padding:max(16px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+[hidden]{display:none!important}
+button{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:52px;padding:0 20px;touch-action:manipulation;cursor:pointer}
+button:active{background:var(--line)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.main,button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#231a00}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}
+#status{flex:1 1 260px;color:var(--dim)}
+#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
+#badge{background:var(--acc);color:#231a00;font-weight:700;border-radius:8px;padding:4px 12px}
+.nums{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:0 28px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.num b,.row b{display:block;font-variant-numeric:tabular-nums;font-weight:700;line-height:1.02;letter-spacing:-.03em}
+.num b{font-size:clamp(56px,12vw,150px)}
+.num:first-child b{color:var(--acc);font-size:clamp(76px,17vw,210px)}
+.num{align-self:end}.num span,.row span{color:var(--dim)}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:14px 0}
+.row b{font-size:clamp(24px,3.6vw,40px);letter-spacing:0}
+.ctl{background:var(--panel);border-radius:18px;padding:18px;display:grid;gap:14px}
+.modes,.adj{display:flex;gap:10px;flex-wrap:wrap}
+.modes button{flex:1 1 130px;background:var(--bg)}
+.modes button[aria-pressed=true]{background:var(--acc)}
+.adj{align-items:center;flex-wrap:nowrap}
+.adj button{background:var(--bg);flex:1;min-height:76px;font-size:24px;padding:0 6px}
+#target{flex:2;text-align:center;font-size:clamp(38px,6vw,64px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}
+#ack{color:var(--dim);min-height:1.5em}
+#ack.ok{color:var(--ok)}#ack.bad{color:var(--bad)}
+svg{width:100%;height:80px;display:block}
+.set{display:flex;gap:18px;flex-wrap:wrap;color:var(--dim)}
+input{font:inherit;width:84px;min-height:44px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:0 10px;margin-left:8px}
+details{margin-top:16px;color:var(--dim)}summary{min-height:44px;line-height:44px;cursor:pointer}
+pre{white-space:pre-wrap;word-break:break-all;font:13px/1.5 ui-monospace,Menlo,monospace;max-height:280px;overflow:auto;background:var(--panel);border-radius:12px;padding:12px;margin-top:10px;user-select:text;-webkit-user-select:text}
+@media(max-width:560px){.nums{grid-template-columns:1fr 1fr}.num:first-child{grid-column:1/-1}.row{grid-template-columns:1fr 1fr}.adj{flex-wrap:wrap}#target{order:-1;flex:1 0 100%}}
+</style>
+</head>
+<body>
+<header>
+  <div id="status" role="status">尚未連線</div>
+  <span id="badge" hidden>模擬數據</span>
+  <button id="connect" class="main">連接訓練台</button>
+  <button id="connectAll">找不到？列出所有裝置</button>
+  <button id="sim">模擬模式</button>
+  <button id="stop" hidden>結束</button>
+</header>
+
+<section class="nums" aria-label="即時數據">
+  <div class="num"><b id="power">--</b><span>功率 W</span></div>
+  <div class="num"><b id="cadence">--</b><span>踏頻 rpm</span></div>
+  <div class="num"><b id="speed">--</b><span>速度 km/h</span></div>
+</section>
+<section class="row" aria-label="累計數據">
+  <div><b id="p3">--</b><span>3 秒平均 W</span></div>
+  <div><b id="avg">--</b><span>平均功率 W</span></div>
+  <div><b id="dist">0.00</b><span>距離 km</span></div>
+  <div><b id="time">0:00</b><span>騎乘時間</span></div>
+</section>
+
+<section class="ctl" aria-label="阻力控制">
+  <div class="modes">
+    <button id="mGrade" aria-pressed="true">坡度</button>
+    <button id="mErg" aria-pressed="false">固定功率 ERG</button>
+    <button id="flat">立刻回到平路</button>
+  </div>
+  <svg id="hill" viewBox="0 0 800 80" preserveAspectRatio="none" aria-hidden="true"><path fill="#2c4744"/><path fill="none" stroke="#ffc53d" stroke-width="4" vector-effect="non-scaling-stroke"/></svg>
+  <div class="adj">
+    <button data-d="-10">−</button><button data-d="-1">−</button>
+    <div id="target">0.0 %</div>
+    <button data-d="1">+</button><button data-d="10">+</button>
+  </div>
+  <div id="ack" role="status">連線後才會送出阻力指令</div>
+  <div class="set">
+    <label>體重 kg<input id="rider" type="number" inputmode="decimal" min="30" max="200" step="0.5"></label>
+    <label>單車重 kg<input id="bike" type="number" inputmode="decimal" min="3" max="30" step="0.5"></label>
+  </div>
+</section>
+
+<details><summary>診斷紀錄（連線有問題時，複製這段給我）</summary>
+  <button id="copy">複製紀錄</button>
+  <pre id="log"></pre>
+</details>
+
+<script id="protocol">
+// ANT+ FE-C 訊息，經由 Tacx「FEC over BLE」服務傳送。
+// 訊息格式：A4 | 長度 09 | 類型 | 頻道 05 | 8 byte 資料頁 | 前面所有 byte 的 XOR
+const FEC = (() => {
+  const SERVICE = '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e';
+  const NOTIFY  = '6e40fec2-b5a3-f393-e0a9-e50e24dcca9e';
+  const WRITE   = '6e40fec3-b5a3-f393-e0a9-e50e24dcca9e';
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const xor = bytes => bytes.reduce((a, b) => a ^ b, 0);
+  const lo = v => v & 0xff, hi = v => (v >> 8) & 0xff;
+
+  function frame(page, type = 0x4f) {          // 0x4F = acknowledged data
+    const m = [0xa4, 0x09, type, 0x05, ...page];
+    return Uint8Array.from([...m, xor(m)]);
+  }
+  // 0x33 Track Resistance：坡度 0.01 %，偏移 -200 %；Crr 5e-5
+  function trackResistance(grade, crr = 0.004) {
+    const g = Math.round((clamp(grade, -200, 200) + 200) * 100);
+    return frame([0x33, 0xff, 0xff, 0xff, 0xff, lo(g), hi(g), Math.round(crr / 5e-5)]);
+  }
+  // 0x31 Target Power：0.25 W
+  function targetPower(watts) {
+    const p = Math.round(clamp(watts, 0, 4000) * 4);
+    return frame([0x31, 0xff, 0xff, 0xff, 0xff, 0xff, lo(p), hi(p)]);
+  }
+  // 0x32 Wind Resistance：係數 0.01 kg/m、風速 0（偏移 127）、無跟車
+  function windResistance(k = 0.51) {
+    return frame([0x32, 0xff, 0xff, 0xff, 0xff, Math.round(k * 100), 127, 100]);
+  }
+  // 0x37 User Configuration：體重 0.01 kg、單車 0.05 kg（12 bit），輪徑未指定
+  function userConfig(rider, bike) {
+    const r = Math.round(clamp(rider, 0, 655) * 100), b = Math.round(clamp(bike, 0, 50) * 20);
+    return frame([0x37, lo(r), hi(r), 0xff, 0x0f | ((b & 0x0f) << 4), (b >> 4) & 0xff, 0xff, 0x00]);
+  }
+  // 0x46 Request Data Page：請訓練台回報 0x47 Command Status
+  function requestStatus() { return frame([0x46, 0xff, 0xff, 0xff, 0xff, 0x01, 0x47, 0x01]); }
+
+  function decode(bytes) {
+    if (bytes.length < 13 || bytes[0] !== 0xa4 || bytes[1] !== 9) return null;
+    const d = bytes.slice(4, 12), u16 = i => d[i] | (d[i + 1] << 8);
+    const out = { page: d[0] & 0x7f, checksumOk: xor([...bytes.slice(0, 13)]) === 0 };
+    if (out.page === 0x10) {
+      const s = u16(4);
+      out.speed = s === 0xffff ? null : s * 0.0036;                   // 0.001 m/s 轉 km/h
+    } else if (out.page === 0x19) {
+      const p = u16(5) & 0x0fff;
+      out.cadence = d[2] === 0xff ? null : d[2];
+      out.power = p === 0x0fff ? null : p;
+    } else if (out.page === 0x47) {
+      Object.assign(out, { command: d[1], status: d[3] });
+      if (d[1] === 0x33) out.grade = u16(5) / 100 - 200;
+      if (d[1] === 0x31) out.watts = u16(6) / 4;
+    }
+    return out;
+  }
+  return { SERVICE, NOTIFY, WRITE, frame, trackResistance, targetPower, windResistance, userConfig, requestStatus, decode };
+})();
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join(' ');
+const logs = [], pageCount = {};
+function log(s) {
+  logs.push(new Date().toTimeString().slice(0, 8) + ' ' + s);
+  if (logs.length > 400) logs.shift();
+  $('log').textContent = logs.join('\n');
+}
+function setStatus(text, cls = '') { $('status').textContent = text; $('status').className = cls; log('狀態：' + text); }
+function setAck(text, cls = '') { $('ack').textContent = text; $('ack').className = cls; }
+
+// ---------- 即時數據 ----------
+const live = { power: null, cadence: null, speed: null, at: 0 };
+let ride;
+function resetRide() { ride = { sec: 0, km: 0, joules: 0, last: [] }; }
+resetRide();
+let lastTick = performance.now();
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(2, (now - lastTick) / 1000); lastTick = now;
+  const fresh = link && now - live.at < 5000;
+  if (fresh && (live.power > 0 || live.cadence > 0)) {
+    ride.sec += dt; ride.joules += (live.power || 0) * dt; ride.km += (live.speed || 0) * dt / 3600;
+  }
+  if (fresh) ride.last.push([now, live.power || 0]);
+  ride.last = ride.last.filter(x => now - x[0] < 3000);
+  const show = (id, v, d = 0) => $(id).textContent = fresh && v != null ? v.toFixed(d) : '--';
+  show('power', live.power); show('cadence', live.cadence); show('speed', live.speed, 1);
+  show('p3', ride.last.length ? ride.last.reduce((a, x) => a + x[1], 0) / ride.last.length : null);
+  $('avg').textContent = ride.sec > 1 ? Math.round(ride.joules / ride.sec) : '--';
+  $('dist').textContent = ride.km.toFixed(2);
+  const s = Math.floor(ride.sec), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  $('time').textContent = (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0');
+}, 250);
+
+function onPacket(bytes) {
+  const m = FEC.decode(bytes);
+  if (!m) { log('RX 無法辨識 ' + hex(bytes)); return; }
+  pageCount[m.page] = (pageCount[m.page] || 0) + 1;
+  if (pageCount[m.page] <= 3 || !m.checksumOk) log('RX ' + (m.checksumOk ? '' : '[校驗不符] ') + hex(bytes));
+  if (m.page === 0x10) { live.speed = m.speed; live.at = performance.now(); }
+  if (m.page === 0x19) { live.power = m.power; live.cadence = m.cadence; live.at = performance.now(); }
+  if (m.page === 0x47) onCommandStatus(m, bytes);
+}
+
+// ---------- 連線（真實訓練台與模擬共用同一個介面：write / close） ----------
+let link = null, userStopped = false;
+
+async function openBluetooth(device) {
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(FEC.SERVICE);
+  const rx = await service.getCharacteristic(FEC.NOTIFY);
+  const tx = await service.getCharacteristic(FEC.WRITE);
+  const onValue = e => {
+    const v = e.target.value;
+    onPacket(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+  };
+  rx.addEventListener('characteristicvaluechanged', onValue);
+  await rx.startNotifications();
+  const p = tx.properties || {};
+  log('寫入屬性：write=' + p.write + ' writeWithoutResponse=' + p.writeWithoutResponse);
+  return {
+    write(b) {
+      if (p.write && tx.writeValueWithResponse) return tx.writeValueWithResponse(b);
+      if (p.writeWithoutResponse && tx.writeValueWithoutResponse) return tx.writeValueWithoutResponse(b);
+      return tx.writeValue(b);
+    },
+    close() { rx.removeEventListener('characteristicvaluechanged', onValue); if (device.gatt.connected) device.gatt.disconnect(); }
+  };
+}
+
+function openSimulator() {
+  let grade = 0, watts = null, power = 0, v = 0, n = 0, last = null, mass = 83;
+  const send = page => onPacket(FEC.frame(page, 0x4e));
+  const timer = setInterval(() => {
+    n++;
+    const goal = watts ?? 165 + grade * 9;
+    power = Math.max(0, power + (goal - power) * 0.12 + (Math.random() - 0.5) * 10);
+    const f = mass * 9.81 * (grade / 100 + 0.004) + 0.255 * v * v;
+    v = Math.min(22, Math.max(0.5, v + (power / Math.max(v, 1.5) - f) / mass * 0.25));
+    const cad = Math.round(86 - Math.max(0, grade) * 1.5 + Math.random() * 3), s = Math.round(v * 1000), p = Math.round(power);
+    if (n % 2) send([0x10, 25, n & 255, 0, s & 255, s >> 8, 0xff, 0x30]);
+    else send([0x19, n & 255, cad, 0, 0, p & 255, p >> 8, 0x30]);
+  }, 250);
+  return {
+    async write(b) {
+      await sleep(20);
+      const d = b.slice(4, 12);
+      if (d[0] === 0x33) { grade = (d[5] | d[6] << 8) / 100 - 200; watts = null; last = d; }
+      if (d[0] === 0x31) { watts = (d[6] | d[7] << 8) / 4; last = d; }
+      if (d[0] === 0x37) mass = (d[1] | d[2] << 8) / 100 + ((d[4] >> 4) | d[5] << 4) / 20;
+      if (d[0] === 0x46 && last) send([0x47, last[0], 1, 0, ...last.slice(4)]);
+    },
+    close() { clearInterval(timer); }
+  };
+}
+
+// ---------- 阻力指令 ----------
+const LIMIT = { grade: [-10, 20], erg: [50, 400] };     // 原型先保守設限
+const target = { mode: 'grade', grade: 0, erg: 100 };
+let queue = Promise.resolve(), sendTimer = null, ackTimer = null;
+
+function write(bytes) {
+  const l = link;
+  const job = queue.then(async () => {
+    if (!l || l !== link) return;
+    log('TX ' + hex(bytes));
+    await l.write(bytes);
+  });
+  queue = job.catch(() => {});
+  return job;
+}
+async function sendTarget() {
+  if (!link) return;
+  clearTimeout(ackTimer);
+  setAck('送出中…');
+  try {
+    await write(target.mode === 'grade' ? FEC.trackResistance(target.grade) : FEC.targetPower(target.erg));
+    await sleep(250);
+    clearTimeout(ackTimer);                             // 先設逾時再詢問，回報可能比寫入完成更早到
+    ackTimer = setTimeout(() => setAck('指令已送出，但訓練台沒有回報。請用腳感確認阻力有沒有變。'), 3000);
+    await write(FEC.requestStatus());
+  } catch (e) { clearTimeout(ackTimer); setAck('指令送出失敗：' + e.message, 'bad'); log('TX 失敗 ' + e.name + ' ' + e.message); }
+}
+function onCommandStatus(m, bytes) {
+  log('RX 指令回報 ' + hex(bytes));
+  const mine = target.mode === 'grade' ? m.command === 0x33 && Math.abs(m.grade - target.grade) < 0.02
+                                       : m.command === 0x31 && Math.abs(m.watts - target.erg) < 0.5;
+  if (!mine) return;                                    // 舊指令的回報，等下一個
+  clearTimeout(ackTimer);
+  if (m.status === 0) setAck('訓練台已確認：' + label(), 'ok');
+  else setAck('訓練台回報狀態碼 ' + m.status + (m.status === 4 ? '（處理中）' : '（未接受指令）'), m.status === 4 ? '' : 'bad');
+}
+const label = () => target.mode === 'grade' ? target.grade.toFixed(1) + ' %' : target.erg + ' W';
+function render() {
+  $('target').textContent = label();
+  $('mGrade').setAttribute('aria-pressed', target.mode === 'grade');
+  $('mErg').setAttribute('aria-pressed', target.mode === 'erg');
+  document.querySelectorAll('[data-d]').forEach(b => {
+    const step = target.mode === 'grade' ? b.dataset.d * 0.5 : b.dataset.d * 5;
+    const small = Math.abs(b.dataset.d) === 1, v = target.mode === 'grade' ? (small ? step : step / 2.5) : step;
+    b.dataset.v = v; b.textContent = (v > 0 ? '+' : '−') + Math.abs(v);
+  });
+  const g = target.mode === 'grade' ? target.grade : 0, y0 = 40 + g * 1.7, y1 = 40 - g * 1.7;
+  const [fill, line] = $('hill').children;
+  fill.setAttribute('d', `M0 ${y0}L800 ${y1}V80H0Z`); line.setAttribute('d', `M0 ${y0}L800 ${y1}`);
+}
+function changed(now) { render(); clearTimeout(sendTimer); sendTimer = setTimeout(sendTarget, now ? 0 : 300); }
+document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
+  const k = target.mode, [a, z] = LIMIT[k];
+  target[k] = Math.min(z, Math.max(a, target[k] + Number(b.dataset.v)));
+  changed();
+});
+$('mGrade').onclick = () => { target.mode = 'grade'; changed(); };
+$('mErg').onclick = () => { target.mode = 'erg'; changed(); };
+$('flat').onclick = () => { target.mode = 'grade'; target.grade = 0; changed(true); };
+
+// ---------- 體重設定（只存在這台裝置） ----------
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+for (const [id, def] of [['rider', 75], ['bike', 8]]) {
+  $(id).value = store.get(id) || def;
+  $(id).onchange = async () => {
+    const el = $(id), v = Number(el.value);
+    if (!(v >= el.min && v <= el.max)) el.value = def;
+    store.set(id, el.value);
+    try { await sendConfig(); } catch (e) { log('體重設定失敗 ' + e.message); }
+  };
+}
+const sendConfig = () => link ? write(FEC.userConfig(Number($('rider').value), Number($('bike').value))) : Promise.resolve();
+
+// ---------- 流程 ----------
+let wake = null;
+async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch { log('無法防止螢幕休眠，請到 iPad 設定調整自動鎖定'); } }
+document.addEventListener('visibilitychange', () => { if (link && document.visibilityState === 'visible') keepAwake(); });
+
+async function started(l, name, simulated) {
+  link = l; queue = Promise.resolve();
+  $('badge').hidden = !simulated;
+  for (const id of ['connect', 'connectAll', 'sim']) $(id).hidden = true;
+  $('stop').hidden = false;
+  setStatus((simulated ? '模擬中：' : '已連線：') + name, 'ok');
+  keepAwake();
+  await sendConfig();
+  await sleep(200);
+  await write(FEC.windResistance());
+  await sleep(200);
+  await sendTarget();
+}
+function ended(text, cls) {
+  link = null; clearTimeout(ackTimer); clearTimeout(sendTimer);
+  Object.assign(live, { power: null, cadence: null, speed: null, at: 0 });
+  $('badge').hidden = true; $('stop').hidden = true;
+  for (const id of ['connect', 'connectAll', 'sim']) $(id).hidden = false;
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+  setAck('連線後才會送出阻力指令'); setStatus(text, cls);
+}
+async function connect(all) {
+  if (!navigator.bluetooth) {
+    setStatus('這個瀏覽器不支援藍牙。iPad 請改用 Bluefy 開啟，Mac 請用 Chrome。', 'bad'); return;
+  }
+  const optionalServices = [FEC.SERVICE];
+  let device;
+  try {
+    device = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices }
+      : { filters: [{ services: [FEC.SERVICE] }, { namePrefix: 'Tacx' }, { namePrefix: 'TACX' }], optionalServices });
+  } catch (e) { setStatus(e.name === 'NotFoundError' ? '沒有選擇裝置' : '搜尋失敗：' + e.message, 'bad'); return; }
+  userStopped = false; resetRide(); target.mode = 'grade'; target.grade = 0; render();
+  device.addEventListener('gattserverdisconnected', () => { if (!userStopped && link) reconnect(device); });
+  try {
+    setStatus('正在連線：' + (device.name || '未命名裝置'));
+    await started(await openBluetooth(device), device.name || 'Tacx', false);
+  } catch (e) {
+    userStopped = true;
+    if (device.gatt.connected) device.gatt.disconnect();
+    ended('連線失敗：' + e.message + '。請先關閉其他正在使用訓練台的 App 再試。', 'bad');
+  }
+}
+async function reconnect(device) {
+  link = null;
+  for (let i = 1; i <= 5 && !userStopped; i++) {
+    setStatus(`連線中斷，重新連線第 ${i} 次…`, 'bad');
+    await sleep(i * 1000);
+    if (userStopped) return;
+    try {
+      const l = await openBluetooth(device);
+      if (userStopped) { l.close(); return; }
+      return await started(l, device.name || 'Tacx', false);
+    } catch (e) { log('重新連線失敗 ' + e.message); link = null; }
+  }
+  if (!userStopped) ended('連線中斷，請按「連接訓練台」重試', 'bad');
+}
+$('connect').onclick = () => connect(false);
+$('connectAll').onclick = () => connect(true);
+$('sim').onclick = () => { userStopped = false; resetRide(); target.mode = 'grade'; target.grade = 0; render(); started(openSimulator(), '虛擬 NEO 2T', true); };
+$('stop').onclick = async () => {
+  userStopped = true;
+  const l = link;
+  clearTimeout(sendTimer);
+  if (l) { try { await Promise.race([write(FEC.trackResistance(0)), sleep(1000)]); } catch {} l.close(); }   // 離開前先回平路
+  target.mode = 'grade'; target.grade = 0; render(); ended('已結束');
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(logs.join('\n')); $('copy').textContent = '已複製'; }
+  catch { getSelection().selectAllChildren($('log')); $('copy').textContent = '已選取，請手動拷貝'; }
+  setTimeout(() => $('copy').textContent = '複製紀錄', 2500);
+};
+log('瀏覽器：' + navigator.userAgent); log('Web Bluetooth：' + (navigator.bluetooth ? '有' : '沒有'));
+render();
+</script>
+</body>
+</html>
