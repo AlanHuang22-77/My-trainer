@@ -1,0 +1,12 @@
+{
+  "name": "my-trainer-backend",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": { "wrangler": "4.177.0" }
+}
