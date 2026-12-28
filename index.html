@@ -15,8 +15,17 @@ button:active{background:var(--line)}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.main,button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#231a00}
 header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}
-#status{flex:1 1 260px;color:var(--dim)}
-#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
+#summary{flex:1 1 220px;color:var(--dim)}
+#summary .ok,.dev .ok{color:var(--ok)}#summary .bad,.dev .bad{color:var(--bad)}
+dialog{margin:auto;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:20px;padding:24px}
+dialog::backdrop{background:rgba(5,12,11,.72)}
+h1{font-size:26px;line-height:1.2;margin-bottom:8px}h2{font-size:19px}
+.dev{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}
+.dev p{color:var(--dim)}
+.dev button:not(.main){background:var(--bg)}
+.dev button.link{grid-column:1/-1;justify-self:start;background:none;border:0;padding:0;min-height:44px;color:var(--dim);font-weight:400;text-decoration:underline;text-underline-offset:4px}
+dialog footer{display:flex;gap:12px;justify-content:space-between;padding-top:20px}
+dialog footer button{background:var(--bg)}#panelClose{margin-left:auto}
 #badge{background:var(--acc);color:#231a00;font-weight:700;border-radius:8px;padding:4px 12px}
 .nums{display:grid;grid-template-columns:1.45fr 1fr 1.15fr 1fr;gap:0 22px;border-bottom:1px solid var(--line);padding-bottom:12px}
 .num b,.row b{display:block;font-variant-numeric:tabular-nums;font-weight:700;line-height:1.02;letter-spacing:-.03em}
@@ -42,19 +51,37 @@ input{font:inherit;width:84px;min-height:44px;background:var(--bg);color:var(--i
 details{margin-top:16px;color:var(--dim)}summary{min-height:44px;line-height:44px;cursor:pointer}
 pre{white-space:pre-wrap;word-break:break-all;font:13px/1.5 ui-monospace,Menlo,monospace;max-height:280px;overflow:auto;background:var(--panel);border-radius:12px;padding:12px;margin-top:10px;user-select:text;-webkit-user-select:text}
 @media(max-width:900px){.row{grid-template-columns:repeat(3,1fr)}}
-@media(min-width:1100px){#sensors{grid-template-columns:auto 1fr auto 1fr}}
-@media(max-width:560px){.nums{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}.adj{flex-wrap:wrap}#target{order:-1;flex:1 0 100%}}
+@media(max-width:560px){#sensors{grid-template-columns:1fr}.nums{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}.adj{flex-wrap:wrap}#target{order:-1;flex:1 0 100%}}
 </style>
 </head>
 <body>
 <header>
-  <div id="status" role="status">尚未連線</div>
+  <div id="summary">
+    <div id="status" role="status">尚未連線</div>
+    <div id="hrMain" role="status" hidden></div>
+  </div>
   <span id="badge" hidden>模擬數據</span>
-  <button id="connect" class="main">連接訓練台</button>
-  <button id="connectAll">找不到？列出所有裝置</button>
-  <button id="sim">模擬模式</button>
-  <button id="stop" hidden>結束</button>
+  <button id="devices" class="main">連接裝置</button>
 </header>
+
+<dialog id="panel" aria-labelledby="panelTitle">
+  <h1 id="panelTitle">連接裝置</h1>
+  <section class="dev" aria-label="訓練台">
+    <div><h2>訓練台</h2><p id="trStatus">尚未連線</p></div>
+    <button id="connect" class="main">連接</button>
+    <button id="stop" hidden>中斷</button>
+    <button id="connectAll" class="link">找不到訓練台？列出所有裝置</button>
+  </section>
+  <section class="dev" aria-label="心率">
+    <div><h2>心率</h2><p id="hrStatus">Garmin 手錶請先開啟「廣播心率」</p></div>
+    <button id="hrConnect" class="main">連接</button>
+    <button id="hrStop" hidden>中斷</button>
+  </section>
+  <footer>
+    <button id="sim">用模擬模式試騎</button>
+    <button id="panelClose">完成</button>
+  </footer>
+</dialog>
 
 <section class="nums" aria-label="即時數據">
   <div class="num"><b id="power">--</b><span>功率 W</span></div>
@@ -71,15 +98,12 @@ pre{white-space:pre-wrap;word-break:break-all;font:13px/1.5 ui-monospace,Menlo,m
   <div><b id="time">0:00</b><span>騎乘時間</span></div>
 </section>
 
-<section id="sensors" aria-label="體重與心率">
+<section id="sensors" aria-label="體重">
   <div class="set">
     <label>體重 kg<input id="rider" type="number" inputmode="decimal" min="30" max="200" step="0.1" placeholder="輸入"></label>
     <label>單車 kg<input id="bike" type="number" inputmode="decimal" min="3" max="30" step="0.1"></label>
   </div>
   <div id="weightStatus" role="status"></div>
-  <button id="hrConnect">連接心率</button>
-  <button id="hrStop" hidden>中斷心率</button>
-  <div id="hrStatus" role="status">Garmin 手錶請先開啟「廣播心率」</div>
 </section>
 
 <section class="ctl" aria-label="阻力控制">
@@ -177,7 +201,10 @@ function log(s) {
   if (logs.length > 400) logs.shift();
   $('log').textContent = logs.join('\n');
 }
-function setStatus(text, cls = '') { $('status').textContent = text; $('status').className = cls; log('狀態：' + text); }
+function setStatus(text, cls = '') {
+  for (const id of ['status', 'trStatus']) { $(id).textContent = text; $(id).className = cls; }
+  log('狀態：' + text);
+}
 function setAck(text, cls = '') { $('ack').textContent = text; $('ack').className = cls; }
 
 // ---------- 即時數據 ----------
@@ -279,7 +306,12 @@ function openSimulator() {
 // ---------- 其他感應器（各自獨立連線、各自重連） ----------
 function makeSensor({ key, label, options, service, characteristic, onBytes, onGone = () => {}, emptyHint, lostHint }) {
   let current = null;                                   // { device, ready, retrying }
-  const say = (text, cls = '') => { $(key + 'Status').textContent = text; $(key + 'Status').className = cls; log(label + '：' + text); };
+  const say = (text, cls = '') => {
+    $(key + 'Status').textContent = text; $(key + 'Status').className = cls;
+    $(key + 'Main').textContent = label + '：' + text; $(key + 'Main').className = cls;
+    $(key + 'Main').hidden = !current && !cls;           // 主畫面只在使用中或出錯時顯示
+    log(label + '：' + text);
+  };
   const buttons = () => { $(key + 'Connect').hidden = !!current; $(key + 'Stop').hidden = !current; };
   const connected = d => say('已連線：' + (d.name || label), 'ok');
   function close(text, cls) {
@@ -416,6 +448,8 @@ $('mErg').onclick = () => { target.mode = 'erg'; changed(); };
 $('flat').onclick = goFlat;
 
 // ---------- 體重設定（只存在這台裝置） ----------
+$('devices').onclick = () => $('panel').showModal();
+$('panelClose').onclick = () => $('panel').close();
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const DEFAULT_RIDER = 75;                               // 還沒輸入體重時，送給訓練台的預設值
 let bikeKg = 8, weightTimer = null;
@@ -458,7 +492,7 @@ async function started(l, name, simulated) {
   link = l; queue = Promise.resolve();
   $('badge').hidden = !simulated;
   for (const id of ['connect', 'connectAll', 'sim']) $(id).hidden = true;
-  $('stop').hidden = false;
+  $('stop').hidden = false; $('devices').classList.remove('main');
   setStatus((simulated ? '模擬中：' : '已連線：') + name, 'ok');
   keepAwake();
   await sendConfig();
@@ -470,7 +504,7 @@ async function started(l, name, simulated) {
 function ended(text, cls) {
   link = null; clearTimeout(weightTimer); showWeight(); clearTimeout(ackTimer); clearTimeout(sendTimer);
   Object.assign(live, { power: null, cadence: null, speed: null, at: 0 });
-  $('badge').hidden = true; $('stop').hidden = true;
+  $('badge').hidden = true; $('stop').hidden = true; $('devices').classList.add('main');
   for (const id of ['connect', 'connectAll', 'sim']) $(id).hidden = false;
   if (wake) { wake.release().catch(() => {}); wake = null; }
   setAck('連線後才會送出阻力指令'); setStatus(text, cls);
@@ -508,11 +542,11 @@ async function reconnect(device) {
       return await started(l, device.name || 'Tacx', false);
     } catch (e) { log('重新連線失敗 ' + e.message); link = null; }
   }
-  if (!userStopped) ended('連線中斷，請按「連接訓練台」重試', 'bad');
+  if (!userStopped) ended('連線中斷，請按「連接裝置」重試', 'bad');
 }
 $('connect').onclick = () => connect(false);
 $('connectAll').onclick = () => connect(true);
-$('sim').onclick = () => { userStopped = false; resetRide(); target.mode = 'grade'; target.grade = 0; render(); started(openSimulator(), '虛擬 NEO 2T', true); };
+$('sim').onclick = () => { userStopped = false; $('panel').close(); resetRide(); target.mode = 'grade'; target.grade = 0; render(); started(openSimulator(), '虛擬 NEO 2T', true); };
 $('stop').onclick = async () => {
   userStopped = true;
   const l = link;
