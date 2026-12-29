@@ -8,5 +8,7 @@
   // 頁面直接用 repo 根目錄的 index.html，打包進 Worker，登入後才會送出
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+  // PR 預覽用獨立的空資料庫，也沒有正式的密碼和金鑰，所以會整個鎖住；只用來確認能部署
+  "previews": { "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] } }
 }

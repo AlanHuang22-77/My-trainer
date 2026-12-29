@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI 教練</title>
+<style>
+:root{--bg:#10201f;--panel:#182d2b;--line:#2c4744;--ink:#eef5ee;--dim:#9db5ae;--acc:#ffc53d;--bad:#ff8f7a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.6 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding:24px 20px 60px}
+main{max-width:860px;margin:auto}
+[hidden]{display:none!important}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;margin-bottom:8px}
+h1{font-size:28px;margin-right:auto}h2{font-size:22px;margin:40px 0 8px}h3{font-size:18px;margin:20px 0 4px}
+a{color:var(--acc)}.dim{color:var(--dim)}.bad{color:var(--bad)}
+button,input,textarea{font:inherit;color:inherit;border-radius:12px;border:1px solid var(--line);background:var(--panel);min-height:48px;padding:8px 16px}
+button{font-weight:600;cursor:pointer}button.main{background:var(--acc);border-color:var(--acc);color:#231a00}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+label{display:block;color:var(--dim)}label>*{display:block;width:100%;margin-top:4px;color:var(--ink)}
+.wide{grid-column:1/-1}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--dim);font-weight:400}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+ul{padding-left:22px}li{margin:4px 0}
+details{border-bottom:1px solid var(--line);padding:12px 0}summary{cursor:pointer;min-height:32px}
+</style>
+</head>
+<body><main>
+<header><h1>AI 教練</h1><a href="/">訓練台</a><a href="/status">後端狀態</a></header>
+<p id="state" role="status" class="dim">讀取中…</p>
+<ul id="warnings" class="dim"></ul>
+<p style="margin-top:12px"><button id="sync">同步 Garmin</button></p>
+
+<section id="analysis" hidden><h2>現況</h2><div id="facts"></div>
+<h3>最佳功率</h3><div class="scroll" id="curve"></div>
+<h3>最近 12 週</h3><div class="scroll" id="weeks"></div></section>
+
+<h2>目標和時間</h2>
+<form id="form">
+<label class="wide">訓練目標<textarea name="goal" rows="2" maxlength="500" required placeholder="例如：六月完成武嶺，或把 FTP 提高"></textarea></label>
+<label>目標日期（可不填）<input name="eventDate" type="date"></label>
+<label>每週能騎幾天<input name="daysPerWeek" type="number" min="1" max="7" step="1" required></label>
+<label>每週總時數<input name="hoursPerWeek" type="number" min="1" max="30" step="0.5" required></label>
+<label>單次最長時數<input name="longestHours" type="number" min="0.5" max="10" step="0.5" required></label>
+<label>FTP（不填就用 Garmin 資料）<input name="ftp" type="number" min="50" max="600" step="1"></label>
+<label class="wide">補充：固定休息日、傷痛、室內或戶外（可不填）<textarea name="note" rows="2" maxlength="500"></textarea></label>
+<div class="wide"><button id="save">只儲存</button> <button id="make" class="main">儲存並產生菜單</button>
+<p class="dim" style="margin-top:8px">產生菜單會把上面的內容和騎乘、睡眠、HRV、體重等統計送到 Claude，並依用量計費；不包含姓名和 GPS。每天最多 5 次。</p></div>
+</form>
+
+<section id="plan" hidden><h2>訓練方向</h2><div id="planBody"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id), form = $('form');
+// 一律用文字節點，AI 或 Garmin 的內容不會被當成 HTML
+const el = (tag, text, ...kids) => { const n = document.createElement(tag); if (text != null) n.textContent = text; n.append(...kids); return n; };
+const list = items => el('ul', null, ...items.map(t => el('li', t)));
+const table = (head, rows) => el('table', null, el('thead', null, el('tr', null, ...head.map(h => el('th', h)))), el('tbody', null, ...rows.map(r => el('tr', null, ...r.map(c => el('td', c ?? '–'))))));
+const now = new Date(), today = new Date(now - now.getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+const ERRORS = { busy: '還有作業在進行，請等它完成。', no_key: '還沒在 Cloudflare 設定這項功能的金鑰。', no_profile: '請先填寫目標和時間。', no_data: '請先同步 Garmin。', daily_limit: '今天已產生 5 次，明天再試。', invalid_profile: '有欄位的內容不正確，請檢查。', unauthorized: '登入已過期，請重新整理頁面。', invalid_today: '裝置日期不正確。' };
+const KIND = { sync: '同步 Garmin', plan: '產生菜單' }, SPAN = { 5: '5 秒', 60: '1 分鐘', 300: '5 分鐘', 1200: '20 分鐘', 3600: '60 分鐘' };
+const HRV = { BALANCED: '平衡', UNBALANCED: '不平衡', LOW: '偏低', POOR: '差' };
+let timer, filled = false;
+
+async function api(path, options) {
+  const r = await fetch('/api/coach' + path + '?today=' + today, options), body = await r.json();
+  if (!r.ok) throw new Error(ERRORS[body.error] || '發生錯誤：' + body.error);
+  return body;
+}
+function say(text, bad) { $('state').textContent = text; $('state').className = bad ? 'bad' : 'dim'; }
+
+function showAnalysis(a) {
+  $('analysis').hidden = !a; if (!a) return;
+  const f = [], c = a.recovery, o = a.ftp.options, pair = (name, x, unit) => x && f.push(`${name}：近 7 天平均 ${x.week ?? '無資料'}，近 28 天平均 ${x.month}${unit}`);
+  f.push(`FTP：${a.ftp.watts ? a.ftp.watts + ' W' : '未知'}（${a.ftp.source}）` + (a.weight && a.ftp.watts ? `，${(a.ftp.watts / a.weight.kg).toFixed(2)} W/kg` : ''));
+  const others = [o.garmin && `Garmin 回報 ${o.garmin.watts} W`, o.best20 && `20 分鐘最佳的 95% 為 ${o.best20.watts} W`].filter(Boolean);
+  if (others.length) f.push('FTP 對照：' + others.join('；'));
+  if (a.ftp.warning) f.push(a.ftp.warning);
+  f.push(`負荷：體能 ${a.load.fitness}、疲勞 ${a.load.fatigue}、狀態 ${a.load.form}（42 天與 7 天的 TSS 加權平均及差距）`);
+  if (a.intensity) f.push(`近 8 週強度：輕鬆 ${a.intensity.easy}%、中等 ${a.intensity.moderate}%、高強度 ${a.intensity.hard}%（依 Garmin 的${a.intensity.basis}，${a.intensity.rides} 次騎乘）`);
+  pair('睡眠', c.sleepHours, ' 小時'); pair('夜間 HRV', c.hrv, ' ms'); pair('安靜心率', c.restingHr, ' bpm');
+  if (HRV[c.hrvStatus]) f.push('Garmin 的 HRV 狀態：' + HRV[c.hrvStatus]);
+  if (c.vo2max?.value) f.push(`騎車最大攝氧量估計：${c.vo2max.value}（${c.vo2max.date}）`);
+  f.push(`資料範圍：${a.counts.first ? a.counts.first + ' 起 ' : ''}${a.counts.rides} 次騎乘，其中 ${a.counts.withPower} 次有功率` + (a.counts.withoutLoad ? `；${a.counts.withoutLoad} 次算不出 TSS，負荷會偏低` : ''));
+  $('facts').replaceChildren(list(f));
+  $('curve').replaceChildren(a.curve.length ? table(['時間', '近 90 天', 'W/kg', '% FTP', '一年內最佳'], a.curve.map(p => [SPAN[p.seconds], p.recent && p.recent + ' W', p.wkg, p.ofFtp && p.ofFtp + '%', `${p.year} W（${p.yearDate}）`])) : el('p', '沒有功率紀錄。'));
+  $('weeks').replaceChildren(table(['週一', '次數', '時數', '最長', 'TSS', '其他運動'], [...a.weeks].reverse().map(w => [w.start, w.rides, w.hours, w.longest, w.tss, w.otherSports])));
+}
+
+const range = (a, b) => a === b ? a : a + '–' + b;
+const stepText = s => `${s.name}：${s.minutes < 1 ? Math.round(s.minutes * 60) + ' 秒' : s.minutes + ' 分鐘'}，` + (s.watts ? `${range(...s.watts)} W（${range(s.low, s.high)}% FTP）` : `${range(s.low, s.high)}% FTP`);
+function showPlan(p) {
+  $('plan').hidden = !p; if (!p) return;
+  const out = [el('p', p.direction)];
+  if (p.issues.length) out.push(el('h3', '自動檢查發現的問題'), Object.assign(list(p.issues), { className: 'bad' }));
+  for (const x of p.priorities) out.push(el('h3', x.title), el('p', '依據：' + x.evidence), el('p', '做法：' + x.action));
+  out.push(el('h2', '階段安排'), list(p.phases.map(x => `${x.name}（${x.weeks} 週）：${x.focus}`)), el('h2', '四週菜單'));
+  for (const w of p.weeks) {
+    out.push(el('h3', `第 ${w.week} 週（${w.start} 起）：${w.hours} 小時，約 ${w.tss} TSS`), el('p', w.focus));
+    for (const s of w.sessions) {
+      const day = '日一二三四五六'[new Date(s.date + 'T00:00:00Z').getUTCDay()];
+      const steps = s.blocks.flatMap(b => b.repeat > 1 ? [el('li', `重複 ${b.repeat} 次`, list(b.steps.map(stepText)))] : b.steps.map(x => el('li', stepText(x))));
+      out.push(el('details', null, el('summary', `${s.date.slice(5)}（${day}）${s.title}，${s.minutes} 分鐘`), el('p', s.purpose), el('ul', null, ...steps)));
+    }
+  }
+  out.push(el('h2', '調整規則'), list(p.adjustments));
+  if (p.unknowns.length) out.push(el('h2', '不確定的地方'), list(p.unknowns));
+  const note = el('p', `${new Date(p.createdAt).toLocaleString('zh-TW')} 由 ${p.model} 產生，費用約 US$${p.usd}。瓦數以 FTP ${p.ftp ? p.ftp + ' W' : '未知'} 計算，TSS 為估算值。這不是醫療建議，不舒服時請停止並就醫。`);
+  note.className = 'dim'; note.style.marginTop = '24px';
+  $('planBody').replaceChildren(...out, note);
+}
+
+async function load() {
+  clearTimeout(timer);
+  let d;
+  try { d = await api(''); } catch (e) { say(e.message, true); return; }
+  const active = ['queued', 'running'].includes(d.job?.state);
+  $('sync').disabled = active || !d.configured.garmin;
+  $('make').disabled = active || !d.configured.ai || !d.syncedAt;
+  const synced = d.syncedAt ? '上次同步：' + new Date(d.syncedAt).toLocaleString('zh-TW') : '還沒同步過 Garmin。';
+  if (active) say(KIND[d.job.kind] + '進行中，可以先離開這一頁。');
+  else if (d.job?.state === 'failed') say(`${KIND[d.job.kind]}失敗：${d.job.error}`, true);
+  else if (!d.configured.garmin) say('還沒設定 GARMIN_API_KEY。', true);
+  else say(synced + (d.configured.ai ? '' : ' 還沒設定 ANTHROPIC_API_KEY，暫時只能看分析。'));
+  $('warnings').replaceChildren(...d.warnings.map(w => el('li', w)));
+  if (d.profile && !filled) for (const [k, v] of Object.entries(d.profile)) form.elements[k].value = v ?? '';
+  filled = true;
+  showAnalysis(d.analysis); showPlan(d.plan);
+  if (active) timer = setTimeout(load, 4000);
+}
+
+$('sync').onclick = async () => { try { await api('/sync', { method: 'POST' }); await load(); } catch (e) { say(e.message, true); } };
+form.onsubmit = async event => {
+  event.preventDefault();
+  const make = event.submitter === $('make'), v = Object.fromEntries(new FormData(form)), n = k => v[k] === '' ? null : Number(v[k]);
+  const profile = { goal: v.goal, note: v.note, eventDate: v.eventDate || null, daysPerWeek: n('daysPerWeek'), hoursPerWeek: n('hoursPerWeek'), longestHours: n('longestHours'), ftp: n('ftp') };
+  try {
+    await api('/profile', { method: 'PUT', body: JSON.stringify(profile) });
+    if (make) await api('/plan', { method: 'POST' });
+    await load();
+    if (!make) say('已儲存。');
+    scrollTo({ top: 0 });
+  } catch (e) { say(e.message, true); scrollTo({ top: 0 }); }
+};
+load();
+</script>
+</body></html>

@@ -19,5 +19,5 @@ export const setupPage = () => page('尚未設定密碼', `<h1>還差一步</h1>
 
 export const statusPage = s => page('後端狀態', `<h1>後端正常</h1>
 <dl><dt>騎乘紀錄</dt><dd>${s.rides} 筆</dd><dt>資料庫大小</dt><dd>${(s.databaseBytes / 1024).toFixed(0)} KB</dd></dl>
-<p><a href="/">回到訓練台</a></p>
+<p><a href="/coach">AI 教練</a>　<a href="/">訓練台</a></p>
 <form method="post" action="/logout"><button>登出這台裝置</button></form>`);
