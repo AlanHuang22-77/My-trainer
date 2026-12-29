@@ -18,6 +18,21 @@
 
 之後推到 `main` 就會自動部署。
 
+## AI 教練
+
+登入後開啟 `/coach`。它用 [Garmin Connect 個人 API](https://developer.garmin.com/gc-developer-program/personal/personal-faq/)（唯讀）讀取一年內的活動摘要和近期的睡眠、HRV、安靜心率、最大攝氧量、體重，由程式算出現況，再交給 Claude 規劃方向和四週菜單。
+
+在 Worker 的 **Settings → Runtime variables and secrets** 新增兩個 **Secret**（不是 Builds 裡的那一組）：
+
+| 名稱 | 來源 |
+| --- | --- |
+| `GARMIN_API_KEY` | [Garmin 個人 API 金鑰](https://connect.garmin.com/app/settings/personalApiToken)，最長一年，到期要換 |
+| `ANTHROPIC_API_KEY` | [Claude Console](https://platform.claude.com/settings/keys)，依用量計費；沒設定時仍可看數據分析 |
+
+- 活動名稱、GPS 位置和姓名不會存入資料庫，也不會送給 Claude。送出的是統計數字，以及你填寫的目標和補充。
+- 瓦數、時數和 TSS 由程式計算，並檢查 AI 排的日期、天數和時數；不符合時會列在菜單上方。
+- 同步和產生菜單在背景執行。菜單每天最多產生 5 次，失敗也算一次。
+
 ## 登入
 
 - 每台裝置登入一次，有效 90 天。
@@ -34,6 +49,9 @@
 | `GET /api/rides/<id>` | 單筆完整紀錄 |
 | `PUT /api/rides/<id>` | 新增或覆寫：`{ "startedAt": 毫秒時間, "summary": {}, "samples": [] }`，上限 1.9 MB |
 | `DELETE /api/rides/<id>` | 刪除 |
+| `GET /api/coach?today=<日期>` | 作業狀態、現況分析和菜單 |
+| `PUT /api/coach/profile?today=<日期>` | 儲存目標和可騎時間 |
+| `POST /api/coach/sync?today=<日期>`、`POST /api/coach/plan?today=<日期>` | 開始同步或產生菜單，立即回應 202 |
 
 `summary` 和 `samples` 的欄位還沒定案，訓練台頁面目前也還不會呼叫這些 API。
 
